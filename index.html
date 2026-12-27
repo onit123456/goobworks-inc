@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en">
-<link rel="icon" type="image/png" href="realgoob.png">
-<head>
+<link rel="icon" type="image/png" href="realgoob.png"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Goobworks Inc.</title>
@@ -1386,6 +1385,9 @@ const T = {
   stop:['A','Stop','o'],
   art:['A','Animate','oem'],
   show:['A','Show','o'],
+  any:['T','Screen tapped',''],
+  grav:['A','Gravity','onn'],
+  jump:['A','Jump','onq'],
   hide:['A','Hide','o'],
   tele:['A','Teleport randomly','o'],
   anim:['A','Set playback','om'],
@@ -1652,8 +1654,8 @@ function blockEditor(m, preview){
 /* ---- GAME SCORE: fun (50) + complexity (35) + time spent making it (15) ---- */
 function rate(game){
   const has = k => game.nodes.some(n => n.k === k);
-  const play = has('tap') || game.nodes.some(n => n.k === 'follow' && n.p[1] === 'finger');
-  const canWin = has('win') || game.win, moves = has('move') || has('follow'), risk = has('lose') || moves;
+  const play = has('tap') || has('any') || game.nodes.some(n => n.k === 'follow' && n.p[1] === 'finger');
+  const canWin = has('win') || game.win, moves = has('move') || has('follow') || has('grav') || has('jump'), risk = has('lose') || moves;
   const arts = [...game.objs.map(o => o.e), ...game.nodes.filter(n => n.k === 'art').map(n => n.p[1])];
   const mine = sprites.filter(x => arts.includes('spr:' + x.id));
   const notes = tracksOf(game).reduce((a,t) => a + t.grid.flat().filter(Boolean).length, 0);
@@ -1985,7 +1987,9 @@ function fire(id, d=0){
       o.vx = v[0]*(+c||120); o.vy = v[1]*(+c||120); o.bounce = b === 'bounce'; o.chase = null;
     }
     if(n.k === 'follow'){ o.chase = b; o.v = +c || 150; o.vx = o.vy = 0; }
-    if(n.k === 'stop'){ o.vx = o.vy = 0; o.chase = null; }
+    if(n.k === 'stop'){ o.vx = o.vy = o.grav = 0; o.chase = null; }
+    if(n.k === 'grav'){ o.grav = +b; o.vx = +c; o.bounce = false; o.chase = null; }
+    if(n.k === 'jump' && (c === 'air' || o.y >= 299 - o.s/2)){ o.grav ||= 900; o.vy = -b; o.bounce = false; o.chase = null; }
     if(n.k === 'art'){ o.e = b; o.anim = c || 'loop'; o.t0 = run.t; }
     if(n.k === 'show' || n.k === 'hide') o.vis = n.k === 'show';
     if(n.k === 'tele'){ o.x = 40 + R()*320; o.y = 40 + R()*220; }
@@ -2015,6 +2019,11 @@ function step(dt){
       if(l){ const m = Math.min(l, o.v*sd)/l; o.x += dx*m; o.y += dy*m; }
     }
     o.x += o.vx * sd; o.y += o.vy * sd;
+    if(o.grav){
+      o.vy += o.grav * sd;
+      if(o.y >= 300 - o.s/2){ o.y = 300 - o.s/2; o.vy = 0; }   // land on the floor
+      if((o.x < o.s/2 && o.vx < 0) || (o.x > 400 - o.s/2 && o.vx > 0)) o.vx *= -1;
+    }
     if(o.bounce){
       if((o.x<30 && o.vx<0) || (o.x>370 && o.vx>0)) o.vx *= -1;
       if((o.y<30 && o.vy<0) || (o.y>260 && o.vy>0)) o.vy *= -1;
@@ -2105,7 +2114,7 @@ cv.onpointerdown = e => {
     if(run.res) return;
     run.f = p;
     const h = under(run.sp, p);
-    run.g.nodes.forEach(n => { if(n.k === 'tap' && h && n.p[0] == h.id) fire(n.id); });
+    run.g.nodes.forEach(n => { if(n.k === 'any' || (n.k === 'tap' && h && n.p[0] == h.id)) fire(n.id); });
     return;
   }
   if(banner) return;
@@ -2450,10 +2459,10 @@ function renderAi(){
   const chain = id => g.wires.filter(w => w[0] === id).flatMap(w => node(w[1]) ? [node(w[1]), ...chain(w[1])] : []);
   const arts = [...EM.map(e => [e,e]), ...sprites.map(x => ['spr:' + x.id, x.name])];
   const objs = g.objs.map(o => [o.id, `#${o.id} ${arts.find(a => a[0] === o.e)?.[1] || ''}`]);
-  const lists = {o:objs, t:[['finger','your finger'], ...objs], e:arts, d:['bounce','up','down','left','right'].map(d => [d,d]), m:[['loop','loop'],['once','play once'],['hold','hold first frame']]};
-  const words = {touch:['','touches'], follow:['','toward','speed'], move:['','','speed'], art:['','to']};
+  const lists = {o:objs, t:[['finger','your finger'], ...objs], e:arts, d:['bounce','up','down','left','right'].map(d => [d,d]), q:[['ground','only from the ground'],['air','even in mid-air']], m:[['loop','loop'],['once','play once'],['hold','hold first frame']]};
+  const words = {touch:['','touches'], follow:['','toward','speed'], move:['','','speed'], art:['','to'], grav:['','strength','sideways speed'], jump:['','power']};
   const field = (n,i,type) => type === 'n'
-    ? `<input type="number" step="0.1" min="0" style="width:70px" value="${esc(n.p[i])}" data-np="${n.id}" data-pi="${i}">`
+    ? `<input type="number" step="0.1" style="width:70px" value="${esc(n.p[i])}" data-np="${n.id}" data-pi="${i}">`
     : `<select data-np="${n.id}" data-pi="${i}">${lists[type].map(([v,l]) => `<option value="${esc(v)}"${v == n.p[i] ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const card = n => `<div class="line ${T[n.k][0]}"><b>${T[n.k][1]}</b>${[...T[n.k][2]].map((t,i) => `${words[n.k]?.[i] || ''} ${field(n,i,t)}`).join(' ')}<button type="button" class="danger" data-del-node="${n.id}" style="margin-left:auto">X</button></div>`;
   const adder = (attr, type, label) => `<select ${attr}><option value="">${label}</option>${Object.entries(T).filter(([,v]) => v[0] === type).map(([k,v]) => `<option value="${k}">${v[1]}</option>`).join('')}</select>`;
@@ -2462,7 +2471,7 @@ function renderAi(){
     + adder('id="addWhen"', 'T', '+ New rule: when…');
   const add = k => {
     const id = Math.max(0, ...g.nodes.map(n => n.id)) + 1, a = g.objs[0].id, b = g.objs[1]?.id ?? a;
-    const p = {tap:[a], time:[1], touch:[a,b], move:[a,'bounce',150], follow:[a,'finger',150], stop:[a], art:[a,'boom','once'], anim:[a,'loop'], show:[a], hide:[a], tele:[a]}[k] || [];
+    const p = {tap:[a], time:[1], touch:[a,b], move:[a,'bounce',150], follow:[a,'finger',150], stop:[a], art:[a,'boom','once'], anim:[a,'loop'], show:[a], hide:[a], tele:[a], grav:[a,900,80], jump:[a,420,'ground']}[k] || [];
     g.nodes.push({id, k, p});
     return id;
   };
